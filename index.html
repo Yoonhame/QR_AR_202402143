@@ -191,6 +191,13 @@
     let modelRoot = null;
     let initialFitScale = 1;
 
+    // GLB 애니메이션 재생 상태
+    let modelMixer = null;
+    let lastAnimationTime = null;
+    document.addEventListener("visibilitychange", () => {
+      lastAnimationTime = null;
+    });
+
     let video = null;
     let videoTexture = null;
     let videoReady = false;
@@ -745,6 +752,17 @@
 
         modelMoveGroup.add(orientationGroup);
 
+        // GLB의 모든 애니메이션 클립을 함께 반복 재생합니다.
+        if (gltf.animations && gltf.animations.length > 0) {
+          modelMixer = new THREE.AnimationMixer(model);
+          gltf.animations.forEach((clip) => {
+            const action = modelMixer.clipAction(clip);
+            action.setLoop(THREE.LoopRepeat, Infinity);
+            action.reset().play();
+          });
+          lastAnimationTime = null;
+        }
+
       },
 
       undefined,
@@ -760,6 +778,7 @@
     anchor.onTargetFound = () => {
 
       targetVisible = true;
+      lastAnimationTime = null;
 
       if (video && videoReady && !videoFailed) {
 
@@ -778,6 +797,7 @@
     anchor.onTargetLost = () => {
 
       targetVisible = false;
+      lastAnimationTime = null;
 
       if (video) {
         video.pause();
@@ -807,7 +827,16 @@
         started = true;
         starting = false;
 
+        lastAnimationTime = null;
         renderer.setAnimationLoop(() => {
+          const now = performance.now();
+          const delta = lastAnimationTime === null ? 0
+            : Math.min(Math.max((now - lastAnimationTime) / 1000, 0), 0.1);
+          lastAnimationTime = now;
+          // 마커가 보이지 않으면 정지하고, 다시 보이면 이어서 재생합니다.
+          if (modelMixer && targetVisible && !document.hidden) {
+            modelMixer.update(delta);
+          }
           updateVideoBar();
           renderer.render(scene, camera);
         });
@@ -850,6 +879,8 @@
 
       modelRoot.scale.setScalar(initialFitScale);
       modelRoot.rotation.set(0, 0, 0);
+      if (modelMixer) modelMixer.setTime(0);
+      lastAnimationTime = null;
 
     });
 
